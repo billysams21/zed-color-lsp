@@ -1,7 +1,9 @@
-# zed-color-lsp
+# Color Picker for Zed
 
-Color swatches, a Ctrl+Space palette, a color picker and format conversion for **Python in Zed**. It replaces two
-retired VS Code extensions: `adinomic.pythoncolorpicker` (swatches) and
+A color picker, a Ctrl+Space palette, format conversion and swatches for colors
+in your code, in Zed. Works in **Python, JavaScript/TypeScript, Rust, Go, C/C++,
+JSON, YAML, TOML and Markdown**. It started as a replacement for two VS Code
+extensions: `adinomic.pythoncolorpicker` (swatches) and
 `dakshmiglani.hex-to-rgba` (hex ↔ rgba).
 
 ![Color swatches in a Python file in Zed](docs/swatches.png)
@@ -11,19 +13,32 @@ Zed extensions can't draw UI, so this is two parts:
 | Part | Folder | What it is |
 |---|---|---|
 | Language server | `server/` | Native Rust binary `zed-color-lsp` (stdio LSP). Implements `textDocument/documentColor`, `textDocument/colorPresentation` and `textDocument/codeAction`. |
-| Zed extension | repo root (`extension.toml`, `src/lib.rs`) | Rust → WASM. Registers the server for Python as an **extra** server, alongside basedpyright/ruff. |
+| Zed extension | repo root (`extension.toml`, `src/lib.rs`) | Rust → WASM. Registers the server as an **extra** server for each language, alongside the usual one (basedpyright, typescript-language-server, rust-analyzer, ...). |
 
-## What it finds (Python)
+## What it finds
 
-| Where | Forms |
-|---|---|
-| strings | `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, `rgb(…)`, `rgba(…)` (also `100%` channels and CSS4 `rgb(255 0 0 / 50%)`), including inside longer strings like `"color: #fff;"` |
-| comments | the same, except a comment's own leading `#` and short all-digit refs like `#1234` |
-| code | tuples `(255, 0, 0)`, `(255, 0, 0, 128)`, `(255, 0, 0, 0.5)`, int literals `0xRRGGBB`, `rgb(…)` calls |
+| Language | Strings and comments | Code |
+|---|---|---|
+| Python | `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, `rgb(…)`, `rgba(…)` | tuples `(255, 0, 0)` / `(255, 0, 0, 128)` / `(255, 0, 0, 0.5)`, `0xRRGGBB`, `rgb(…)` calls |
+| JavaScript, TypeScript, TSX, Rust, Go, C, C++ | the same (`"…"`, `'…'`, `` `…` `` strings; `//` and `/* */` comments) | `0xRRGGBB`, `rgb(…)` calls |
+| JSON, JSONC | the same, in strings | – |
+| YAML, TOML, Markdown | hex and `rgb(…)`/`rgba(…)` anywhere in the text | – |
 
-A tuple's 4th value is alpha: **int = 0–255, float = 0–1**. Calls like `f(1, 2, 3)`
-and 2-tuples are skipped. Any 3-tuple of ints 0–255 counts as a color, as in the
-original extension, so `shape = (3, 224, 224)` also gets a swatch.
+`rgb()`/`rgba()` also take `100%` channels and CSS4 `rgb(255 0 0 / 50%)`, and
+colors inside longer strings like `"color: #fff;"` count. Not colors: a Python
+comment's own leading `#`, short all-digit issue references like `#1234`, JS
+private fields like `#add`, and hex outside strings in C-like code.
+
+Python tuples: the 4th value is alpha, **int = 0–255, float = 0–1**. Calls like
+`f(1, 2, 3)` and 2-tuples are skipped. Any 3-tuple of ints 0–255 counts as a
+color, as in the original extension, so `shape = (3, 224, 224)` also gets a
+swatch.
+
+CSS and HTML are not included: Zed's CSS language server already shows swatches
+there. [color-highlight](https://github.com/huacnlee/color-lsp) also shows
+swatches in many languages; with both installed you get two swatches per color
+(turn one off per language with `"!color-picker-lsp"`, see below). This
+extension adds the picker, palette and conversions.
 
 ## Picking and converting colors
 
@@ -141,14 +156,15 @@ Uninstall: `zed: extensions` → Color LSP → Uninstall (or delete the
 
 ## Zed settings (optional)
 
-Nothing is required: Zed's default for Python is
-`["basedpyright", "ruff", "!ty", "!pyrefly", "!pyright", "!pylsp", "..."]`, and the trailing `"..."`
-already enables extension servers like this one. To pin it explicitly without
-losing the defaults, add to `%APPDATA%\Zed\settings.json`:
+Nothing is required: Zed's default `language_servers` list for each language ends
+with `"..."`, which enables extension servers like this one. To pin it or turn it
+off for one language, edit `%APPDATA%\Zed\settings.json` (Python shown; keep
+the defaults you see in `zed: open default settings`):
 
 ```jsonc
 "languages": {
   "Python": {
+    // add "!color-picker-lsp" instead to turn it off for Python
     "language_servers": ["basedpyright", "ruff", "color-picker-lsp", "!ty", "!pyrefly", "!pyright", "!pylsp", "..."]
   }
 },
@@ -160,8 +176,6 @@ losing the defaults, add to `%APPDATA%\Zed\settings.json`:
 }
 ```
 
-To turn it off for Python, add `"!color-picker-lsp"` to that list.
-
 ## Tests
 
 ```powershell
@@ -169,8 +183,8 @@ cd server; cargo test                                                          #
 python tests\smoke.py                                                          # drives the installed binary over stdio (palette and Pick color included)
 ```
 
-`examples/colors.py` is a sample with every supported form; open it in Zed to
-check the swatches.
+`examples/colors.py` and `examples/colors.ts` are samples with every supported
+form; open them in Zed to check the swatches.
 
 ## Debug log
 
@@ -181,10 +195,3 @@ stop logging (both take effect when the server restarts):
 ```powershell
 New-Item $HOME\.cargo\bin\zed-color-lsp.log
 ```
-
-## Other languages
-
-The server already scans any document as plain text (hex and `rgb()`/`rgba()`).
-To use it for JS/TS, JSON or Markdown, add those languages to `languages = [...]`
-in `extension.toml` and rebuild. Not done by default, because CSS already has its
-own swatches in Zed.

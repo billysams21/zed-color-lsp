@@ -3,12 +3,40 @@ name = "Color Picker"
 version = "0.1.0"
 schema_version = 1
 authors = ["Billy Samuel Setiawan"]
-description = "Color swatches, a Ctrl+Space palette, a color picker and hex/rgb/rgba/tuple conversion for Python, via a small language server (zed-color-lsp)."
+description = "Color picker, Ctrl+Space palette and hex/rgb/rgba/0x/tuple conversion for colors in Python, JS/TS, Rust, Go, C/C++, JSON, YAML, TOML and Markdown."
 repository = "https://github.com/billysams21/zed-color-lsp"
 
 [language_servers.color-picker-lsp]
 name = "Color Picker"
-languages = ["Python"]
+# CSS and HTML are left out on purpose: Zed's CSS server already shows
+# swatches there. TOML needs the TOML extension; without it the entry is unused.
+languages = [
+    "Python",
+    "JavaScript",
+    "TypeScript",
+    "TSX",
+    "JSON",
+    "JSONC",
+    "Rust",
+    "Go",
+    "C",
+    "C++",
+    "YAML",
+    "TOML",
+    "Markdown",
+]
 
 [language_servers.color-picker-lsp.language_ids]
 "Python" = "python"
+"JavaScript" = "javascript"
+"TypeScript" = "typescript"
+"TSX" = "typescriptreact"
+"JSON" = "json"
+"JSONC" = "jsonc"
+"Rust" = "rust"
+"Go" = "go"
+"C" = "c"
+"C++" = "cpp"
+"YAML" = "yaml"
+"TOML" = "toml"
+"Markdown" = "markdown"
