@@ -64,6 +64,10 @@ pub struct Found {
     pub context: Context,
     /// Hex digits were written in upper case; conversions keep that style.
     pub upper: bool,
+    /// Whether the language has `(r, g, b)` tuples (Python only).
+    pub tuple_ok: bool,
+    /// Whether the language has `0xRRGGBB` int literals (not JSON or text).
+    pub hex_int_ok: bool,
 }
 
 impl Found {
@@ -86,37 +90,45 @@ pub struct Conversion {
 
 // ---------------------------------------------------------------- detection
 
-/// Find every color in `text`. `language_id` is the LSP language id; Python
-/// gets string/comment/code-aware detection, anything else is treated as text.
+/// How a language is scanned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flavor {
+    /// Strings, `#` comments, code with tuples and `0x` ints.
+    Python,
+    /// `"`/`'`/`` ` `` strings, `//` and `/* */` comments, code with `0x` ints.
+    CLike,
+    /// Lexed like CLike, but has no code forms to convert to.
+    Json,
+    /// No lexing: hex and rgb() anywhere (YAML, TOML, Markdown, ...).
+    Text,
+}
+
+fn flavor(language_id: &str) -> Flavor {
+    match language_id.to_ascii_lowercase().as_str() {
+        "python" => Flavor::Python,
+        "json" | "jsonc" | "json5" => Flavor::Json,
+        "javascript" | "javascriptreact" | "typescript" | "typescriptreact" | "rust" | "go"
+        | "c" | "cpp" | "java" | "kotlin" | "swift" | "csharp" | "dart" => Flavor::CLike,
+        _ => Flavor::Text,
+    }
+}
+
+/// Find every color in `text`. `language_id` is the LSP language id; it
+/// decides which parts of the file are strings, comments and code.
 pub fn find_colors(text: &str, language_id: &str) -> Vec<Found> {
     let mut out = Vec::new();
-    if language_id.eq_ignore_ascii_case("python") {
-        for region in lex_python(text) {
-            match region {
-                Region::Code { start, end } => {
-                    find_tuples(text, start, end, &mut out);
-                    find_hex_ints(text, start, end, &mut out);
-                    find_rgb_funcs(text, start, end, Context::Code, &mut out);
-                }
-                Region::Comment { start, end } => {
-                    find_hashes(text, start, end, true, &mut out);
-                    find_rgb_funcs(text, start, end, Context::Text, &mut out);
-                }
-                Region::Str { literal_start, content_start, content_end, literal_end } => {
-                    let first = out.len();
-                    find_hashes(text, content_start, content_end, false, &mut out);
-                    find_rgb_funcs(text, content_start, content_end, Context::Text, &mut out);
-                    for f in &mut out[first..] {
-                        if f.start == content_start && f.end == content_end {
-                            f.context = Context::WholeString { literal_start, literal_end };
-                        }
-                    }
-                }
-            }
+    let fl = flavor(language_id);
+    match fl {
+        Flavor::Python => scan_regions(text, lex_python(text), true, &mut out),
+        Flavor::CLike | Flavor::Json => scan_regions(text, lex_clike(text), false, &mut out),
+        Flavor::Text => {
+            find_hashes(text, 0, text.len(), false, true, &mut out);
+            find_rgb_funcs(text, 0, text.len(), Context::Text, &mut out);
         }
-    } else {
-        find_hashes(text, 0, text.len(), false, &mut out);
-        find_rgb_funcs(text, 0, text.len(), Context::Text, &mut out);
+    }
+    for f in &mut out {
+        f.tuple_ok = fl == Flavor::Python;
+        f.hex_int_ok = matches!(fl, Flavor::Python | Flavor::CLike);
     }
     out.sort_by_key(|f| f.start);
     // Drop overlaps (keep the first).
@@ -129,6 +141,36 @@ pub fn find_colors(text: &str, language_id: &str) -> Vec<Found> {
         true
     });
     out
+}
+
+/// Colors in lexed regions. Hex lives in strings and comments; code has
+/// `0x` ints, `rgb()` calls and (Python) tuples.
+fn scan_regions(text: &str, regions: Vec<Region>, tuples: bool, out: &mut Vec<Found>) {
+    for region in regions {
+        match region {
+            Region::Code { start, end } => {
+                if tuples {
+                    find_tuples(text, start, end, out);
+                }
+                find_hex_ints(text, start, end, out);
+                find_rgb_funcs(text, start, end, Context::Code, out);
+            }
+            Region::Comment { start, end } => {
+                find_hashes(text, start, end, true, true, out);
+                find_rgb_funcs(text, start, end, Context::Text, out);
+            }
+            Region::Str { literal_start, content_start, content_end, literal_end } => {
+                let first = out.len();
+                find_hashes(text, content_start, content_end, false, false, out);
+                find_rgb_funcs(text, content_start, content_end, Context::Text, out);
+                for f in &mut out[first..] {
+                    if f.start == content_start && f.end == content_end {
+                        f.context = Context::WholeString { literal_start, literal_end };
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -204,6 +246,61 @@ fn lex_python(text: &str) -> Vec<Region> {
     out
 }
 
+/// Split C-family source (JS/TS, Rust, Go, C, JSON, ...) into code,
+/// comment and string regions: `//` and `/* */` comments, `"`, `'` and
+/// `` ` `` strings (backticks may span lines). A Rust lifetime like `'a`
+/// is misread as a string up to the end of the line at worst.
+fn lex_clike(text: &str) -> Vec<Region> {
+    let b = text.as_bytes();
+    let n = b.len();
+    let mut out = Vec::new();
+    let mut code_start = 0;
+    let mut i = 0;
+    while i < n {
+        let c = b[i];
+        let next = b.get(i + 1).copied();
+        if c == b'/' && (next == Some(b'/') || next == Some(b'*')) {
+            let end = if next == Some(b'/') {
+                b[i..].iter().position(|&x| x == b'\n').map_or(n, |p| i + p)
+            } else {
+                text[i + 2..].find("*/").map_or(n, |p| i + 2 + p + 2)
+            };
+            out.push(Region::Code { start: code_start, end: i });
+            out.push(Region::Comment { start: i, end });
+            i = end;
+            code_start = i;
+        } else if c == b'"' || c == b'\'' || c == b'`' {
+            let content_start = i + 1;
+            let mut j = content_start;
+            let (content_end, literal_end) = loop {
+                if j >= n {
+                    break (n, n);
+                }
+                if b[j] == b'\\' {
+                    j += 2;
+                    continue;
+                }
+                if c != b'`' && b[j] == b'\n' {
+                    break (j, j); // unterminated single-line string
+                }
+                if b[j] == c {
+                    break (j, j + 1);
+                }
+                j += 1;
+            };
+            out.push(Region::Code { start: code_start, end: i });
+            out.push(Region::Str { literal_start: i, content_start, content_end, literal_end });
+            i = literal_end.max(i + 1);
+            code_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push(Region::Code { start: code_start, end: n });
+    out.retain(|r| !matches!(r, Region::Code { start, end } if start >= end));
+    out
+}
+
 fn hex_val(c: u8) -> u8 {
     match c {
         b'0'..=b'9' => c - b'0',
@@ -227,7 +324,16 @@ fn parse_hex_digits(d: &[u8]) -> Option<Rgba> {
 }
 
 /// `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`.
-fn find_hashes(text: &str, s: usize, e: usize, in_comment: bool, out: &mut Vec<Found>) {
+/// `skip_leading`: the `#` at `s` starts a Python comment, not a color.
+/// `no_short_numbers`: `#123` / `#1234` are issue references, not colors.
+fn find_hashes(
+    text: &str,
+    s: usize,
+    e: usize,
+    skip_leading: bool,
+    no_short_numbers: bool,
+    out: &mut Vec<Found>,
+) {
     let b = text.as_bytes();
     let mut i = s;
     while i < e {
@@ -242,12 +348,10 @@ fn find_hashes(text: &str, s: usize, e: usize, in_comment: bool, out: &mut Vec<F
         let digits = &b[i + 1..j];
         let boundary = j == e || !is_ident(b[j]);
         let mut ok = boundary && matches!(digits.len(), 3 | 4 | 6 | 8);
-        if in_comment {
-            // The comment's own leading `#` is not a color (`#facade`), and a
-            // short all-digit run is an issue number (`#1234`), not a color.
-            if i == s || (digits.len() <= 4 && digits.iter().all(u8::is_ascii_digit)) {
-                ok = false;
-            }
+        if (skip_leading && i == s)
+            || (no_short_numbers && digits.len() <= 4 && digits.iter().all(u8::is_ascii_digit))
+        {
+            ok = false;
         }
         if ok {
             if let Some(color) = parse_hex_digits(digits) {
@@ -258,6 +362,8 @@ fn find_hashes(text: &str, s: usize, e: usize, in_comment: bool, out: &mut Vec<F
                     format: Format::Hex,
                     context: Context::Text,
                     upper: digits.iter().any(u8::is_ascii_uppercase),
+                    tuple_ok: false,
+                    hex_int_ok: false,
                 });
             }
         }
@@ -285,6 +391,8 @@ fn find_hex_ints(text: &str, s: usize, e: usize, out: &mut Vec<Found>) {
                         format: Format::HexInt,
                         context: Context::Code,
                         upper: !digits.iter().any(u8::is_ascii_lowercase),
+                        tuple_ok: false,
+                        hex_int_ok: false,
                     });
                 }
             }
@@ -385,6 +493,8 @@ fn find_rgb_funcs(text: &str, s: usize, e: usize, context: Context, out: &mut Ve
                     format: if has_a { Format::Rgba } else { Format::Rgb },
                     context,
                     upper: false,
+                    tuple_ok: false,
+                    hex_int_ok: false,
                 });
                 i = c + 1;
                 continue;
@@ -453,6 +563,8 @@ fn find_tuples(text: &str, s: usize, e: usize, out: &mut Vec<Found>) {
             format: Format::Tuple,
             context: Context::Code,
             upper: false,
+            tuple_ok: false,
+            hex_int_ok: false,
         });
     }
 }
@@ -499,6 +611,9 @@ pub fn conversions(text: &str, found: &Found, color: Rgba, include_current: bool
     for format in formats {
         let upper = found.upper && matches!(format, Format::Hex | Format::HexInt)
             || (format == Format::HexInt && found.format != Format::HexInt);
+        if (format == Format::Tuple && !found.tuple_ok) || (format == Format::HexInt && !found.hex_int_ok) {
+            continue;
+        }
         let Some(body) = format_color(color, format, upper) else { continue };
         let (start, end, new_text) = match found.context {
             Context::Text => {
@@ -762,6 +877,60 @@ call(1, 2, 3)
         assert!(p[0].0.starts_with("lighter"));
         // grays have no hue: no hue rotations
         assert!(!palette((128, 128, 128)).iter().any(|(d, _)| d.starts_with("hue")));
+    }
+
+    fn texts_in(src: &str, lang: &str) -> Vec<String> {
+        find_colors(src, lang).iter().map(|f| src[f.start..f.end].to_string()).collect()
+    }
+
+    #[test]
+    fn javascript_and_typescript() {
+        let src = r##"
+class Theme {
+  #add = 1;            // private field, not a color; brand is #00FF00
+  primary = "#ff0000";
+  css = `color: rgb(0, 128, 255); border: #123`;
+  /* block comment #abcdef */
+  num = 0x1E90FF;
+}
+"##;
+        let want = vec!["#00FF00", "#ff0000", "rgb(0, 128, 255)", "#123", "#abcdef", "0x1E90FF"];
+        assert_eq!(texts_in(src, "javascript"), want);
+        assert_eq!(texts_in(src, "typescriptreact"), want);
+    }
+
+    #[test]
+    fn rust_and_go() {
+        let src = "#[derive(Debug)]\nconst RED: u32 = 0xFF0000;\nlet s = \"#00ff00\";\nfn f<'a>(x: &'a str) {}\n// see #1234\n";
+        assert_eq!(texts_in(src, "rust"), vec!["0xFF0000", "#00ff00"]);
+        let go = "c := \"#fff\" // fallback #000000\nraw := `#abc`\nx := (255, 0, 0)\n";
+        assert_eq!(texts_in(go, "go"), vec!["#fff", "#000000", "#abc"]);
+    }
+
+    #[test]
+    fn json_and_text() {
+        let json = r##"{ "primary": "#1e90ff", "count": 1234, "bg": "rgba(0, 0, 0, 0.5)" }"##;
+        assert_eq!(texts_in(json, "json"), vec!["#1e90ff", "rgba(0, 0, 0, 0.5)"]);
+        let md = "# Title\nFixes #1234. Brand: #1e90ff, accent #f0a.\n";
+        assert_eq!(texts_in(md, "markdown"), vec!["#1e90ff", "#f0a"]);
+        let yaml = "primary: \"#1e90ff\"\nbg: rgb(0 0 0 / 50%)  # comment\n";
+        assert_eq!(texts_in(yaml, "yaml"), vec!["#1e90ff", "rgb(0 0 0 / 50%)"]);
+    }
+
+    #[test]
+    fn code_forms_follow_the_language() {
+        let targets = |src: &str, lang: &str| -> Vec<String> {
+            let f = find_colors(src, lang)[0];
+            conversions(src, &f, f.color, false).into_iter().map(|c| c.new_text).collect()
+        };
+        // Python: tuple and 0x
+        assert!(targets("x = '#ff0000'", "python").contains(&"(255, 0, 0)".to_string()));
+        // JS: 0x but no tuple
+        let js = targets("x = '#ff0000'", "javascript");
+        assert!(js.contains(&"0xFF0000".to_string()) && !js.iter().any(|t| t.starts_with('(')), "{js:?}");
+        // JSON and text: string forms only
+        assert_eq!(targets(r##"{"x": "#ff0000"}"##, "json"), vec!["rgb(255, 0, 0)", "rgba(255, 0, 0, 1)"]);
+        assert_eq!(targets("color: #ff0000", "yaml"), vec!["rgb(255, 0, 0)", "rgba(255, 0, 0, 1)"]);
     }
 
     #[test]

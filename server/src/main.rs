@@ -244,6 +244,8 @@ fn color_presentations(doc: Option<&Doc>, p: &ColorPresentationParams) -> Vec<Co
             format: color::Format::Hex,
             context: color::Context::Text,
             upper: false,
+            tuple_ok: false,
+            hex_int_ok: false,
         });
     color::conversions(&doc.text, &found, picked, true)
         .into_iter()
