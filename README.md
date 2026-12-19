@@ -23,18 +23,38 @@ A tuple's 4th value is alpha: **int = 0–255, float = 0–1**. Calls like `f(1,
 and 2-tuples are skipped. Any 3-tuple of ints 0–255 counts as a color, as in the
 original extension, so `shape = (3, 224, 224)` also gets a swatch.
 
-## Picking and converting colors: Ctrl+. (or the ⚡ button)
+## Picking and converting colors
 
 Zed draws the swatches but **does not open anything when you click one**
 (feature request: zed-industries/zed#52208). Zed 1.33 has the
 `colorPresentation` plumbing in its project layer, but nothing in the editor UI
-calls it. So everything goes through **code actions**: click or put the cursor
-on a color, then press **Ctrl+.** (VS Code keymap; `editor: toggle code
-actions`) or click the ⚡ that appears at the start of the line.
+calls it. So it works through the editor's own menus instead:
+
+- **Ctrl+Space**: palette of nearby and basic colors, inside the editor.
+- **Ctrl+.** (or the ⚡ at the start of the line): *Pick color…* (Windows color
+  dialog for an exact color) and *Convert color to …*.
+
+### Palette: Ctrl+Space (no extra window)
+
+Put the cursor on (or right after) a color and press **Ctrl+Space**. Zed's own
+completion menu opens with a swatch on every row:
+
+- lighter/darker: the same hue and saturation at lightness 95% … 10%
+- hue +30° … +330°
+- saturation 100/75/50/25% and grayscale
+- basic colors (Tailwind's 500 shades, white, black)
+
+Each row is already in the color's own format (`"#…"`, `(r, g, b, a)`,
+`0x…`, `rgb(… / 50%)`, with alpha kept). Enter replaces the color, and you can
+type to filter. While you are typing, the palette doesn't pop up: completion
+requests within 400 ms of an edit get nothing, because Zed sends as-you-type and
+Ctrl+Space requests the same way. In code (tuples, `0x`), basedpyright's
+suggestions can appear in the same menu. Inside strings the palette is usually
+alone.
 
 ### Pick color… (Windows)
 
-The first action opens the **Windows color dialog** (spectrum, basic colors,
+The first code action opens the **Windows color dialog** (spectrum, basic colors,
 RGB/HSL fields), preselected to the current color and placed next to the mouse.
 Press OK and the color is rewritten **in its own format**:
 
