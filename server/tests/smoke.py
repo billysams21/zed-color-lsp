@@ -99,6 +99,20 @@ for c in (colors[0], colors[8]):
     for i in items[:2] + items[10:11] + items[-3:-2]:
         print(f"  {i['label']:<22} {i['detail']}  doc={i.get('documentation')}")
 
+# Cursor just before the color (where clicking the swatch leaves it): on the
+# opening quote of '#f0a' and before '(' of a tuple. The edit then starts at
+# the cursor and keeps the quote / character.
+for c in (colors[1], colors[7]):
+    st = c["range"]["start"]
+    before = {"line": st["line"], "character": st["character"] - 1}
+    items = send("textDocument/completion", {"textDocument": {"uri": uri}, "position": before})["items"]
+    assert items, c
+    e = items[0]["textEdit"]
+    assert e["range"]["start"] == before, e
+    line = lines[st["line"]]
+    assert e["newText"].startswith(line[before["character"]]), e
+    print(f"palette before {snippet(c['range'])}: {len(items)} items, first edit {e['newText']!r}")
+
 # Right after an edit it's as-you-type completion: no palette.
 text2 = text + "\n"
 send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2},

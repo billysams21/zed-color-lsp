@@ -284,14 +284,14 @@ fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
     }
     let index = LineIndex::new(&doc.text);
     let off = index.offset(pos);
-    let Some(found) = color::find_colors(&doc.text, &doc.language_id)
-        .into_iter()
-        .find(|f| f.start <= off && off <= f.end)
-    else {
-        return empty;
-    };
+    let Some(found) = color_near(doc, off) else { return empty };
     let orig = &doc.text[found.start..found.end];
-    let range = index.range(found.start, found.end);
+    // Clicking the swatch puts the cursor just before the color (Zed draws
+    // the swatch there), e.g. on the opening quote. Then the edit starts at
+    // the cursor and writes the characters in between back unchanged.
+    let (lo, hi) = (off.min(found.start), off.max(found.end));
+    let (before, after) = (&doc.text[lo..found.start], &doc.text[found.end..hi]);
+    let range = index.range(lo, hi);
     let c = found.color;
     let items = color::palette((c.r, c.g, c.b))
         .into_iter()
@@ -309,7 +309,10 @@ fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
                 }),
                 sort_text: Some(format!("{i:04}")),
                 filter_text: Some(orig.to_string()),
-                text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(range, new_text))),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
+                    range,
+                    format!("{before}{new_text}{after}"),
+                ))),
                 ..Default::default()
             }
         })
@@ -321,4 +324,18 @@ fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
 fn zed_parses_label(label: &str) -> bool {
     (label.starts_with('#') && matches!(label.len(), 4 | 7))
         || (label.starts_with("rgb") && !label.contains('/') && !label.ends_with(", 0)"))
+}
+
+/// The color the cursor is on, or just before: inside its text, on the
+/// quotes of a string that holds only the color, or one character before it
+/// on the same line (where clicking the swatch leaves the cursor).
+fn color_near(doc: &Doc, off: usize) -> Option<Found> {
+    let colors = color::find_colors(&doc.text, &doc.language_id);
+    let on = |f: &&Found| f.start <= off && off <= f.end;
+    let near = |f: &&Found| {
+        let (s, e) = f.action_span();
+        (s <= off && off <= e)
+            || (off + 1 == f.start && doc.text.as_bytes().get(off).is_some_and(|&b| b != b'\n'))
+    };
+    colors.iter().find(on).or_else(|| colors.iter().find(near)).copied()
 }
