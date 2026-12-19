@@ -220,6 +220,9 @@ fn handle_request(docs: &HashMap<Url, Doc>, req: Request) -> Response {
 
 fn document_colors(doc: Option<&Doc>) -> Vec<ColorInformation> {
     let Some(doc) = doc else { return Vec::new() };
+    if !color::draws_swatches(&doc.language_id) {
+        return Vec::new(); // e.g. CSS: Zed's CSS server already draws them
+    }
     let index = LineIndex::new(&doc.text);
     color::find_colors(&doc.text, &doc.language_id)
         .into_iter()

@@ -160,6 +160,16 @@ send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2},
 assert complete(colors[0])["items"] == []
 print("\nno palette right after typing")
 
+# CSS: Zed's CSS server draws the swatches, so this server sends none, but
+# Ctrl+Space still gives the palette on a CSS color.
+css_uri = uri.replace(".py", ".css")
+css = ".a { color: #1e90ff; }\n#add { border: 1px solid rgb(0 0 0 / 50%) }\n"
+send("textDocument/didOpen", {"textDocument": {"uri": css_uri, "languageId": "css", "version": 1, "text": css}}, notify=True)
+assert send("textDocument/documentColor", {"textDocument": {"uri": css_uri}}) == []
+pal = send("textDocument/completion", {"textDocument": {"uri": css_uri}, "position": {"line": 0, "character": 18}})["items"]
+assert len(pal) > 30, pal[:2]
+print(f"\nCSS: no swatches, palette has {len(pal)} items, e.g. {pal[1]['label']}")
+
 send("shutdown", None)
 send("exit", None, notify=True)
 proc.wait(timeout=5)

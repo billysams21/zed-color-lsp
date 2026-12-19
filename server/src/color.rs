@@ -101,11 +101,14 @@ enum Flavor {
     Json,
     /// No lexing: hex and rgb() anywhere (YAML, TOML, Markdown, ...).
     Text,
+    /// CSS/SCSS/LESS: bare colors in declaration values (`color: #fff`).
+    Css,
 }
 
 fn flavor(language_id: &str) -> Flavor {
     match language_id.to_ascii_lowercase().as_str() {
         "python" => Flavor::Python,
+        "css" | "scss" | "less" => Flavor::Css,
         "json" | "jsonc" | "json5" => Flavor::Json,
         "javascript" | "javascriptreact" | "typescript" | "typescriptreact" | "rust" | "go"
         | "c" | "cpp" | "java" | "kotlin" | "swift" | "csharp" | "dart" => Flavor::CLike,
@@ -125,6 +128,7 @@ pub fn find_colors(text: &str, language_id: &str) -> Vec<Found> {
             find_hashes(text, 0, text.len(), false, true, &mut out);
             find_rgb_funcs(text, 0, text.len(), Context::Text, &mut out);
         }
+        Flavor::Css => scan_css(text, &mut out),
     }
     for f in &mut out {
         f.tuple_ok = fl == Flavor::Python;
@@ -141,6 +145,62 @@ pub fn find_colors(text: &str, language_id: &str) -> Vec<Found> {
         true
     });
     out
+}
+
+/// Whether the editor should get swatches from this server. CSS-family
+/// languages already have them from Zed's CSS language server, so there this
+/// server only adds the palette, picker and conversions.
+pub fn draws_swatches(language_id: &str) -> bool {
+    flavor(language_id) != Flavor::Css
+}
+
+/// CSS colors are bare values: `color: #fff`, `background: rgb(0 0 0 / 50%)`.
+/// A `#abc` is only a color inside a declaration value (after `:` within
+/// `{ ... }`); elsewhere it is an id selector like `#add { ... }`.
+fn scan_css(text: &str, out: &mut Vec<Found>) {
+    let b = text.as_bytes();
+    // in_value[i]: byte i sits in a declaration value. Comments and strings
+    // are skipped by the lexer below, so this rough pass is enough.
+    let mut in_value = vec![false; b.len()];
+    let (mut depth, mut value) = (0usize, false);
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'{' => {
+                depth += 1;
+                value = false;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                value = false;
+            }
+            b';' => value = false,
+            b':' if depth > 0 => value = true,
+            _ => {}
+        }
+        in_value[i] = value;
+    }
+    for region in lex_clike(text) {
+        match region {
+            Region::Code { start, end } => {
+                let first = out.len();
+                find_hashes(text, start, end, false, false, out);
+                let mut k = first;
+                while k < out.len() {
+                    if in_value[out[k].start] {
+                        k += 1;
+                    } else {
+                        out.remove(k);
+                    }
+                }
+                find_rgb_funcs(text, start, end, Context::Text, out);
+            }
+            Region::Comment { start, end } => {
+                find_hashes(text, start, end, false, true, out);
+                find_rgb_funcs(text, start, end, Context::Text, out);
+            }
+            Region::Str { .. } => {}
+        }
+    }
 }
 
 /// Colors in lexed regions. Hex lives in strings and comments; code has
@@ -943,6 +1003,21 @@ class Theme {
         assert_eq!(texts_in(r##"a = "see #1234"; b = "#123"; c = "x #f0a""##, "javascript"), vec!["#123", "#f0a"]);
         assert_eq!(texts_in(r##"s = "color: #123; margin: 0""##, "javascript"), vec!["#123"]);
         assert_eq!(texts("a = 'fixes #123'\nb = '#1234'\n"), vec!["#1234"]);
+    }
+
+    #[test]
+    fn css_values_not_selectors() {
+        let css = "#add { color: #f0a; border: 1px solid #123456; }\n\
+                   a:hover, #fade { background: rgb(0 0 0 / 50%) }\n\
+                   /* brand #1e90ff */\n\
+                   .x { &:hover { color: #FFF } }\n";
+        assert_eq!(texts_in(css, "css"), vec!["#f0a", "#123456", "rgb(0 0 0 / 50%)", "#1e90ff", "#FFF"]);
+        assert_eq!(texts_in(css, "scss").len(), 5);
+        // CSS colors are bare: conversions stay unquoted, no code forms.
+        let f = find_colors("a { color: #ff0000 }", "css")[0];
+        let c: Vec<String> = conversions("a { color: #ff0000 }", &f, f.color, false).into_iter().map(|c| c.new_text).collect();
+        assert_eq!(c, vec!["rgb(255, 0, 0)", "rgba(255, 0, 0, 1)"]);
+        assert!(!draws_swatches("css") && draws_swatches("python"));
     }
 
     #[test]
