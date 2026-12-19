@@ -5,6 +5,7 @@
 //! on a color (`textDocument/completion`) lists a palette of replacements.
 
 mod color;
+mod log;
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -124,10 +125,15 @@ fn main() -> Result<(), Box<dyn Error + Sync + Send>> {
                 if conn.handle_shutdown(&req)? {
                     break;
                 }
+                let summary = log::request_summary(&req);
                 let resp = handle_request(&docs, req);
+                log::line(&format!("{summary} -> {}", log::response_summary(&resp)));
                 conn.sender.send(Message::Response(resp))?;
             }
-            Message::Notification(n) => handle_notification(&mut docs, n),
+            Message::Notification(n) => {
+                log::line(&n.method);
+                handle_notification(&mut docs, n)
+            }
             Message::Response(_) => {}
         }
     }
