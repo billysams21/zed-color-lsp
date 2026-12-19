@@ -1,21 +1,18 @@
 //! zed-color-lsp: a small stdio language server that reports colors
 //! (`textDocument/documentColor`) so editors draw swatches, and converts
 //! them between hex / rgb() / rgba() / tuple / 0x forms through
-//! `textDocument/colorPresentation` and `textDocument/codeAction`.
+//! `textDocument/colorPresentation` and `textDocument/codeAction`. Ctrl+Space
+//! on a color (`textDocument/completion`) lists a palette of replacements.
 
 mod color;
-mod picker;
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
-    ApplyWorkspaceEditParams, CodeAction, CodeActionKind, Command, ExecuteCommandOptions,
-    ExecuteCommandParams, CodeActionOptions, CodeActionOrCommand, CodeActionParams,
+    CodeAction, CodeActionKind, CodeActionOptions, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, Color, ColorInformation, ColorPresentation,
     ColorPresentationParams, ColorProviderCapability, CompletionItem, CompletionItemKind,
     CompletionList, CompletionOptions, CompletionParams, CompletionTextEdit, Documentation, DidChangeTextDocumentParams,
@@ -25,11 +22,6 @@ use lsp_types::{
 };
 
 use color::{Found, Rgba};
-
-/// Command behind the "Pick color…" code action.
-const PICK_COLOR: &str = "zed-color-lsp.pickColor";
-
-type Docs = Arc<Mutex<HashMap<Url, Doc>>>;
 
 struct Doc {
     text: String,
@@ -114,10 +106,6 @@ fn main() -> Result<(), Box<dyn Error + Sync + Send>> {
             resolve_provider: Some(false),
             ..Default::default()
         }),
-        execute_command_provider: picker::AVAILABLE.then(|| ExecuteCommandOptions {
-            commands: vec![PICK_COLOR.to_string()],
-            work_done_progress_options: Default::default(),
-        }),
         ..Default::default()
     };
     let (init_id, _init_params) = conn.initialize_start()?;
@@ -129,21 +117,17 @@ fn main() -> Result<(), Box<dyn Error + Sync + Send>> {
         }),
     )?;
 
-    let docs: Docs = Arc::new(Mutex::new(HashMap::new()));
+    let mut docs: HashMap<Url, Doc> = HashMap::new();
     for msg in &conn.receiver {
         match msg {
             Message::Request(req) => {
                 if conn.handle_shutdown(&req)? {
                     break;
                 }
-                let resp = if req.method == "workspace/executeCommand" {
-                    execute_command(&docs, &conn.sender, req)
-                } else {
-                    handle_request(&docs.lock().unwrap(), req)
-                };
+                let resp = handle_request(&docs, req);
                 conn.sender.send(Message::Response(resp))?;
             }
-            Message::Notification(n) => handle_notification(&mut docs.lock().unwrap(), n),
+            Message::Notification(n) => handle_notification(&mut docs, n),
             Message::Response(_) => {}
         }
     }
@@ -265,19 +249,6 @@ fn code_actions(doc: Option<&Doc>, p: &CodeActionParams) -> Vec<CodeActionOrComm
         if !(s <= re && rs <= e) {
             continue;
         }
-        if picker::AVAILABLE {
-            let args = serde_json::json!({
-                "uri": p.text_document.uri,
-                "range": index.range(found.start, found.end),
-                "text": &doc.text[found.start..found.end],
-            });
-            actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                title: "Pick color\u{2026}".to_string(),
-                kind: Some(CodeActionKind::REFACTOR_REWRITE),
-                command: Some(Command::new("Pick color".into(), PICK_COLOR.into(), Some(vec![args]))),
-                ..Default::default()
-            }));
-        }
         for c in color::conversions(&doc.text, &found, found.color, false) {
             let edit = TextEdit::new(index.range(c.start, c.end), c.new_text);
             actions.push(CodeActionOrCommand::CodeAction(CodeAction {
@@ -292,66 +263,6 @@ fn code_actions(doc: Option<&Doc>, p: &CodeActionParams) -> Vec<CodeActionOrComm
         }
     }
     actions
-}
-
-static PICKER_OPEN: AtomicBool = AtomicBool::new(false);
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-
-/// The color in `doc` that a pick was started on: same range and text if the
-/// document hasn't moved, else the same text nearest to where it was.
-fn locate(doc: &Doc, range: Range, text: &str) -> Option<Found> {
-    let index = LineIndex::new(&doc.text);
-    let (start, end) = (index.offset(range.start), index.offset(range.end));
-    color::find_colors(&doc.text, &doc.language_id)
-        .into_iter()
-        .filter(|f| &doc.text[f.start..f.end] == text)
-        .min_by_key(|f| (f.start != start || f.end != end, f.start.abs_diff(start)))
-}
-
-/// `workspace/executeCommand` for PICK_COLOR: answer at once, open the dialog
-/// on its own thread, then send the edit back with `workspace/applyEdit`.
-fn execute_command(docs: &Docs, sender: &crossbeam_channel::Sender<Message>, req: Request) -> Response {
-    let id = req.id.clone();
-    let parsed = serde_json::from_value::<ExecuteCommandParams>(req.params)
-        .ok()
-        .filter(|p| p.command == PICK_COLOR)
-        .and_then(|p| p.arguments.into_iter().next())
-        .and_then(|a| {
-            let uri: Url = serde_json::from_value(a.get("uri")?.clone()).ok()?;
-            let range: Range = serde_json::from_value(a.get("range")?.clone()).ok()?;
-            let text = a.get("text")?.as_str()?.to_string();
-            Some((uri, range, text))
-        });
-    let Some((uri, range, text)) = parsed else {
-        return Response::new_err(id, ErrorCode::InvalidParams as i32, "bad pickColor arguments".into());
-    };
-    let found = docs.lock().unwrap().get(&uri).and_then(|d| locate(d, range, &text));
-    let Some(found) = found else { return Response::new_ok(id, serde_json::Value::Null) };
-    if PICKER_OPEN.swap(true, Ordering::SeqCst) {
-        return Response::new_ok(id, serde_json::Value::Null); // one dialog at a time
-    }
-
-    let (docs, sender) = (docs.clone(), sender.clone());
-    std::thread::spawn(move || {
-        let c = found.color;
-        let picked = picker::pick((c.r, c.g, c.b), &format!("Pick color \u{2014} {text}"));
-        PICKER_OPEN.store(false, Ordering::SeqCst);
-        let Some(rgb) = picked else { return };
-        let edit = {
-            let docs = docs.lock().unwrap();
-            let Some(doc) = docs.get(&uri) else { return };
-            let Some(f) = locate(doc, range, &text) else { return };
-            let new_text = color::repaint(&doc.text, &f, rgb);
-            TextEdit::new(LineIndex::new(&doc.text).range(f.start, f.end), new_text)
-        };
-        let params = ApplyWorkspaceEditParams {
-            label: Some("Pick color".into()),
-            edit: WorkspaceEdit { changes: Some(HashMap::from([(uri, vec![edit])])), ..Default::default() },
-        };
-        let id = RequestId::from(format!("pick-{}", NEXT_ID.fetch_add(1, Ordering::SeqCst)));
-        let _ = sender.send(Message::Request(Request::new(id, "workspace/applyEdit".into(), params)));
-    });
-    Response::new_ok(id, serde_json::Value::Null)
 }
 
 /// Ctrl+Space on a color: Zed's completion menu becomes a palette (Zed draws

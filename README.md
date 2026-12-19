@@ -31,8 +31,7 @@ Zed draws the swatches but **does not open anything when you click one**
 calls it. So it works through the editor's own menus instead:
 
 - **Ctrl+Space**: palette of nearby and basic colors, inside the editor.
-- **Ctrl+.** (or the ⚡ at the start of the line): *Pick color…* (Windows color
-  dialog for an exact color) and *Convert color to …*.
+- **Ctrl+.** (or the ⚡ at the start of the line): *Convert color to …*.
 
 ### Palette: Ctrl+Space (no extra window)
 
@@ -51,28 +50,6 @@ requests within 400 ms of an edit get nothing, because Zed sends as-you-type and
 Ctrl+Space requests the same way. In code (tuples, `0x`), basedpyright's
 suggestions can appear in the same menu. Inside strings the palette is usually
 alone.
-
-### Pick color… (Windows)
-
-The first code action opens the **Windows color dialog** (spectrum, basic colors,
-RGB/HSL fields), preselected to the current color and placed next to the mouse.
-Press OK and the color is rewritten **in its own format**:
-
-| Before | After picking 0, 255, 128 |
-|---|---|
-| `"#1e90ff"` / `"#FF6347"` | `"#00ff80"` / `"#00FF80"` |
-| `"#00000080"` | `"#00ff8080"` (alpha kept) |
-| `"rgba(255, 215, 0, 0.5)"` | `"rgba(0, 255, 128, 0.5)"` |
-| `"rgb(255 0 0 / 50%)"` | `"rgb(0 255 128 / 50%)"` |
-| `(255, 0, 0, 128)` / `(0, 0, 255, 0.5)` | `(0, 255, 128, 128)` / `(0, 255, 128, 0.5)` |
-| `0x5865F2` | `0x00FF80` |
-
-Limits: the dialog has no alpha slider, so alpha is kept as it was. It is a
-separate window, not a popup on the swatch. Cancel changes nothing, and one
-dialog opens at a time. Its 16 "custom colors" slots are remembered while the
-server runs. The server answers Zed straight away and opens the dialog on its own
-thread, so the editor never blocks. It sends the edit with `workspace/applyEdit`.
-If you typed while the dialog was open, it finds the color again by its text.
 
 ### Convert color to …
 
@@ -141,7 +118,7 @@ To turn it off for Python, add `"!color-lsp"` to that list.
 
 ```powershell
 cd C:\Users\Billy\Projects\zed-color-lsp\server; cargo test                    # detection + conversion unit tests
-python tests\smoke.py                                                          # drives the installed binary over stdio (Pick color included)
+python tests\smoke.py                                                          # drives the installed binary over stdio (palette included)
 ```
 
 `examples/colors.py` is a sample with every supported form; open it in Zed to

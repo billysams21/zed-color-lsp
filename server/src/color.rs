@@ -534,8 +534,8 @@ pub fn conversions(text: &str, found: &Found, color: Rgba, include_current: bool
     out
 }
 
-/// The text that replaces `found` (at `found.start..found.end`) after picking
-/// a new RGB: same format, same hex case, original alpha kept (the picker has
+/// The text that replaces `found` (at `found.start..found.end`) with a new
+/// RGB: same format, same hex case, original alpha kept (palette entries have
 /// no alpha). A tuple written with a float alpha keeps it verbatim.
 pub fn repaint(text: &str, found: &Found, (r, g, b): (u8, u8, u8)) -> String {
     let color = Rgba { r, g, b, a: found.color.a };
