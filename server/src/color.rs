@@ -168,6 +168,27 @@ fn scan_regions(text: &str, regions: Vec<Region>, tuples: bool, out: &mut Vec<Fo
                         f.context = Context::WholeString { literal_start, literal_end };
                     }
                 }
+                // "#123" on its own or after `border:` is a color; after plain
+                // words ("see #1234") it is an issue number.
+                let mut k = first;
+                while k < out.len() {
+                    let f = &out[k];
+                    let bytes = text.as_bytes();
+                    let digits = &bytes[f.start + 1..f.end];
+                    let short_number = f.format == Format::Hex
+                        && digits.len() <= 4
+                        && digits.iter().all(u8::is_ascii_digit);
+                    let css_like = bytes[content_start..f.start]
+                        .iter()
+                        .rev()
+                        .find(|c| !c.is_ascii_whitespace())
+                        .is_some_and(|c| b":(,=".contains(c));
+                    if short_number && f.context == Context::Text && !css_like {
+                        out.remove(k);
+                    } else {
+                        k += 1;
+                    }
+                }
             }
         }
     }
@@ -915,6 +936,13 @@ class Theme {
         assert_eq!(texts_in(md, "markdown"), vec!["#1e90ff", "#f0a"]);
         let yaml = "primary: \"#1e90ff\"\nbg: rgb(0 0 0 / 50%)  # comment\n";
         assert_eq!(texts_in(yaml, "yaml"), vec!["#1e90ff", "rgb(0 0 0 / 50%)"]);
+    }
+
+    #[test]
+    fn short_numbers_in_sentences_are_not_colors() {
+        assert_eq!(texts_in(r##"a = "see #1234"; b = "#123"; c = "x #f0a""##, "javascript"), vec!["#123", "#f0a"]);
+        assert_eq!(texts_in(r##"s = "color: #123; margin: 0""##, "javascript"), vec!["#123"]);
+        assert_eq!(texts("a = 'fixes #123'\nb = '#1234'\n"), vec!["#1234"]);
     }
 
     #[test]
