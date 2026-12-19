@@ -1,6 +1,6 @@
 id = "color-picker-lsp"
 name = "Color Picker"
-version = "0.1.0"
+version = "0.2.0"
 schema_version = 1
 authors = ["Billy Samuel Setiawan"]
 description = "Color picker, Ctrl+Space palette and hex/rgb/rgba/0x/tuple conversion for colors in Python, JS/TS, Rust, Go, C/C++, JSON, YAML, TOML and Markdown."

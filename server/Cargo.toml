@@ -1,6 +1,6 @@
 [package]
 name = "zed-color-lsp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Tiny language server: color swatches (documentColor) and color format conversion (colorPresentation + code actions) for Python"
 license = "MIT"
