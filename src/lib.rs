@@ -2,7 +2,7 @@
 //! default Python language servers.
 //!
 //! The binary is found, in order, at:
-//!   1. `lsp.color-lsp.binary.path` in Zed settings (with optional `arguments`/`env`),
+//!   1. `lsp.color-picker-lsp.binary.path` in Zed settings (with optional `arguments`/`env`),
 //!   2. `zed-color-lsp` on the worktree's PATH (e.g. `~/.cargo/bin` after
 //!      `cargo install --path server`, handy while developing),
 //!   3. otherwise it is downloaded from the latest GitHub release of
@@ -14,7 +14,7 @@ use zed_extension_api::{
     self as zed, settings::LspSettings, LanguageServerId, LanguageServerInstallationStatus, Result,
 };
 
-const SERVER_ID: &str = "color-lsp";
+const SERVER_ID: &str = "color-picker-lsp";
 const BINARY: &str = "zed-color-lsp";
 const REPO: &str = "billysams21/zed-color-lsp";
 

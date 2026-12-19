@@ -11,7 +11,7 @@ param([switch]$SkipServer)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$id = 'color-lsp'
+$id = 'color-picker-lsp'
 
 if (-not $SkipServer) {
     Write-Host '==> cargo install --path server  (zed-color-lsp.exe -> ~/.cargo/bin)'

@@ -112,7 +112,7 @@ platform (Windows, macOS, Linux; x86_64 or aarch64) from the
 [latest release](https://github.com/billysams21/zed-color-lsp/releases/latest),
 and updates it when a new release comes out.
 
-The extension looks for the server in this order: `lsp.color-lsp.binary.path`
+The extension looks for the server in this order: `lsp.color-picker-lsp.binary.path`
 in Zed settings, then `zed-color-lsp` on PATH, then the downloaded release.
 
 ## Develop
@@ -125,7 +125,7 @@ Needs Rust via rustup (the `wasm32-wasip2` target is added automatically).
 
 This (1) runs `cargo install --path server`, putting `zed-color-lsp.exe` in
 `~\.cargo\bin` (on PATH, so your local build wins over the downloaded one), (2) builds the extension to `extension.wasm`, and
-(3) links it into `%LOCALAPPDATA%\Zed\extensions\installed\color-lsp`, which is
+(3) links it into `%LOCALAPPDATA%\Zed\extensions\installed\color-picker-lsp`, which is
 what `zed: install dev extension` does. A running Zed reloads it by itself. Use
 `-SkipServer` to rebuild only the extension.
 
@@ -137,7 +137,7 @@ section). After editing `server/`, rerun `cargo install --path server` and run
 cargo says the exe is in use; Zed holds it open).
 
 Uninstall: `zed: extensions` → Color LSP → Uninstall (or delete the
-`installed\color-lsp` link), then `cargo uninstall zed-color-lsp`.
+`installed\color-picker-lsp` link), then `cargo uninstall zed-color-lsp`.
 
 ## Zed settings (optional)
 
@@ -149,18 +149,18 @@ losing the defaults, add to `%APPDATA%\Zed\settings.json`:
 ```jsonc
 "languages": {
   "Python": {
-    "language_servers": ["basedpyright", "ruff", "color-lsp", "!ty", "!pyrefly", "!pyright", "!pylsp", "..."]
+    "language_servers": ["basedpyright", "ruff", "color-picker-lsp", "!ty", "!pyrefly", "!pyright", "!pylsp", "..."]
   }
 },
 // optional: how swatches look: "inlay" (default), "background", "border", "none"
 "lsp_document_colors": "inlay",
 // optional: use a binary that isn't on PATH
 "lsp": {
-  "color-lsp": { "binary": { "path": "C:\\path\\to\\zed-color-lsp.exe" } }
+  "color-picker-lsp": { "binary": { "path": "C:\\path\\to\\zed-color-lsp.exe" } }
 }
 ```
 
-To turn it off for Python, add `"!color-lsp"` to that list.
+To turn it off for Python, add `"!color-picker-lsp"` to that list.
 
 ## Tests
 

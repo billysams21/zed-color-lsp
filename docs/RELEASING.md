@@ -14,7 +14,7 @@ Maintainer notes.
    Installed extensions pick up the new server on their next start.
 5. To publish to (or update in) Zed's extension registry: open a PR against
    [zed-industries/extensions](https://github.com/zed-industries/extensions)
-   that adds or moves the `extensions/color-lsp` submodule to the tagged commit,
+   that adds or moves the `extensions/color-picker-lsp` submodule to the tagged commit,
    with the same `version` in its `extensions.toml`. See Zed's
    [publishing guide](https://zed.dev/docs/extensions/publishing/publishing-guide).
 

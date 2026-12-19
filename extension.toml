@@ -1,14 +1,14 @@
-id = "color-lsp"
-name = "Color LSP"
+id = "color-picker-lsp"
+name = "Color Picker"
 version = "0.1.0"
 schema_version = 1
 authors = ["Billy Samuel Setiawan"]
 description = "Color swatches, a Ctrl+Space palette, a color picker and hex/rgb/rgba/tuple conversion for Python, via a small language server (zed-color-lsp)."
 repository = "https://github.com/billysams21/zed-color-lsp"
 
-[language_servers.color-lsp]
-name = "Color LSP"
+[language_servers.color-picker-lsp]
+name = "Color Picker"
 languages = ["Python"]
 
-[language_servers.color-lsp.language_ids]
+[language_servers.color-picker-lsp.language_ids]
 "Python" = "python"
