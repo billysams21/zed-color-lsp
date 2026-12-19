@@ -2,7 +2,7 @@
 
 A color picker, a Ctrl+Space palette, format conversion and swatches for colors
 in your code, in Zed. Works in **Python, JavaScript/TypeScript, Rust, Go, C/C++,
-JSON, YAML, TOML and Markdown**. It started as a replacement for two VS Code
+JSON, YAML, TOML, Markdown and CSS/SCSS/LESS**. It started as a replacement for two VS Code
 extensions: `adinomic.pythoncolorpicker` (swatches) and
 `dakshmiglani.hex-to-rgba` (hex ↔ rgba).
 
@@ -23,6 +23,7 @@ Zed extensions can't draw UI, so this is two parts:
 | JavaScript, TypeScript, TSX, Rust, Go, C, C++ | the same (`"…"`, `'…'`, `` `…` `` strings; `//` and `/* */` comments) | `0xRRGGBB`, `rgb(…)` calls |
 | JSON, JSONC | the same, in strings | – |
 | YAML, TOML, Markdown | hex and `rgb(…)`/`rgba(…)` anywhere in the text | – |
+| CSS, SCSS, LESS | bare values: `color: #fff`, `rgb(0 0 0 / 50%)` (not id selectors like `#add`) | – |
 
 `rgb()`/`rgba()` also take `100%` channels and CSS4 `rgb(255 0 0 / 50%)`, and
 colors inside longer strings like `"color: #fff;"` count. Not colors: a Python
@@ -34,8 +35,10 @@ Python tuples: the 4th value is alpha, **int = 0–255, float = 0–1**. Calls l
 color, as in the original extension, so `shape = (3, 224, 224)` also gets a
 swatch.
 
-CSS and HTML are not included: Zed's CSS language server already shows swatches
-there. [color-highlight](https://github.com/huacnlee/color-lsp) also shows
+In CSS, SCSS and LESS this server draws **no swatches**, because Zed's CSS
+language server already does; it adds the palette, picker and conversions on
+top. Colors written as `hsl()` or names (`rebeccapurple`) get the CSS server's
+swatch but no palette or picker yet. HTML is not included. [color-highlight](https://github.com/huacnlee/color-lsp) also shows
 swatches in many languages; with both installed you get two swatches per color
 (turn one off per language with `"!color-picker-lsp"`, see below). This
 extension adds the picker, palette and conversions.
@@ -183,7 +186,7 @@ cd server; cargo test                                                          #
 python tests\smoke.py                                                          # drives the installed binary over stdio (palette and Pick color included)
 ```
 
-`examples/colors.py` and `examples/colors.ts` are samples with every supported
+`examples/colors.py`, `examples/colors.ts` and `examples/colors.css` are samples with every supported
 form; open them in Zed to check the swatches.
 
 ## Debug log

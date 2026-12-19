@@ -1,0 +1,13 @@
+/* Zed's CSS server draws the swatches here. Put the cursor on a color and press
+   Ctrl+Space for the palette (and Pick exact color...), Ctrl+. to convert. */
+
+#add {                       /* an id selector: not a color */
+  color: #1e90ff;
+  background: rgba(255, 215, 0, 0.5);
+  border: 1px solid #f0a;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 25%);
+}
+
+.button:hover {
+  background-color: #FF6347;
+}
