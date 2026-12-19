@@ -102,7 +102,20 @@ hex/rgb/rgba. A color inside a longer string or a comment is only offered
 hex/rgb/rgba. Upper-case hex stays upper case. `colorPresentation` is still
 implemented, so if Zed later adds a picker, it works without changes.
 
-## Build and install
+## Install
+
+Until it is in Zed's extension registry, install it as a dev extension:
+clone this repo, then in Zed run **`zed: install dev extension`** and pick the
+folder. Zed needs Rust (rustup) to build the extension. You don't need to build
+the server: on first use the extension downloads `zed-color-lsp` for your
+platform (Windows, macOS, Linux; x86_64 or aarch64) from the
+[latest release](https://github.com/billysams21/zed-color-lsp/releases/latest),
+and updates it when a new release comes out.
+
+The extension looks for the server in this order: `lsp.color-lsp.binary.path`
+in Zed settings, then `zed-color-lsp` on PATH, then the downloaded release.
+
+## Develop
 
 Needs Rust via rustup (the `wasm32-wasip2` target is added automatically).
 
@@ -111,7 +124,7 @@ Needs Rust via rustup (the `wasm32-wasip2` target is added automatically).
 ```
 
 This (1) runs `cargo install --path server`, putting `zed-color-lsp.exe` in
-`~\.cargo\bin` (on PATH), (2) builds the extension to `extension.wasm`, and
+`~\.cargo\bin` (on PATH, so your local build wins over the downloaded one), (2) builds the extension to `extension.wasm`, and
 (3) links it into `%LOCALAPPDATA%\Zed\extensions\installed\color-lsp`, which is
 what `zed: install dev extension` does. A running Zed reloads it by itself. Use
 `-SkipServer` to rebuild only the extension.
@@ -125,6 +138,25 @@ cargo says the exe is in use; Zed holds it open).
 
 Uninstall: `zed: extensions` → Color LSP → Uninstall (or delete the
 `installed\color-lsp` link), then `cargo uninstall zed-color-lsp`.
+
+## Releasing
+
+1. Bump `version` in `extension.toml`, `Cargo.toml` and `server/Cargo.toml`
+   (all three must match), then run `cargo build` in the root and in `server/`
+   so both `Cargo.lock` files pick up the new version, and commit.
+2. Tag and push: `git tag v0.2.0` and `git push origin v0.2.0`.
+3. [`.github/workflows/release.yml`](.github/workflows/release.yml) checks that the
+   tag matches the three versions, builds the server for 6 platforms and
+   publishes a GitHub Release with `zed-color-lsp-<os>-<arch>.<zip|tar.gz>`.
+   Installed extensions pick up the new server on their next start.
+4. To publish to (or update in) Zed's extension registry: open a PR against
+   [zed-industries/extensions](https://github.com/zed-industries/extensions)
+   that adds or moves the `extensions/color-lsp` submodule to the tagged commit,
+   with the same `version` in its `extensions.toml`. See Zed's
+   [publishing guide](https://zed.dev/docs/extensions/publishing/publishing-guide).
+
+[`ci.yml`](.github/workflows/ci.yml) runs the unit and stdio tests on Windows,
+macOS and Linux, and builds the extension to WebAssembly, on every push.
 
 ## Zed settings (optional)
 

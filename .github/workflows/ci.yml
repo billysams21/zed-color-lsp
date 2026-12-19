@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    name: Server tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Unit tests
+        working-directory: server
+        run: cargo test --locked
+      - name: Build
+        working-directory: server
+        run: cargo build --release --locked
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stdio smoke test
+        shell: bash
+        run: python server/tests/smoke.py "server/target/release/zed-color-lsp$([ "$RUNNER_OS" = Windows ] && echo .exe)"
+
+  extension:
+    name: Extension builds to WebAssembly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target wasm32-wasip2 && rustup default stable
+      - run: cargo build --release --locked --target wasm32-wasip2

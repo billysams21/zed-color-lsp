@@ -1,0 +1,89 @@
+# Push a tag like v0.1.0 to build zed-color-lsp for every platform Zed runs on
+# and publish a GitHub Release with the archives. The Zed extension downloads
+# the archive for the user's platform from the latest release.
+#
+# Asset names: zed-color-lsp-<os>-<arch>.<zip|tar.gz>
+#   os:   windows | macos | linux
+#   arch: x86_64 | aarch64
+# Windows assets are .zip, the rest .tar.gz; the binary sits at the archive root.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: windows-x86_64, ext: zip }
+          - { runner: windows-latest, target: aarch64-pc-windows-msvc, asset: windows-aarch64, ext: zip }
+          - { runner: macos-14, target: aarch64-apple-darwin, asset: macos-aarch64, ext: tar.gz }
+          - { runner: macos-14, target: x86_64-apple-darwin, asset: macos-x86_64, ext: tar.gz }
+          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: linux-x86_64, ext: tar.gz }
+          - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, asset: linux-aarch64, ext: tar.gz }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches the versions in the repo
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for f in server/Cargo.toml Cargo.toml extension.toml; do
+            v=$(grep -m1 '^version' "$f" | sed -E 's/.*"(.*)".*/\1/')
+            [ "$v" = "$tag" ] || { echo "::error::$f has version $v, tag is $tag"; exit 1; }
+          done
+
+      - name: Install Rust
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+
+      - name: Build
+        working-directory: server
+        shell: bash
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          name="zed-color-lsp-${{ matrix.asset }}.${{ matrix.ext }}"
+          dir="server/target/${{ matrix.target }}/release"
+          if [ "${{ matrix.ext }}" = zip ]; then
+            7z a -tzip "$name" "./$dir/zed-color-lsp.exe"
+          else
+            tar -czf "$name" -C "$dir" zed-color-lsp
+          fi
+          echo "ASSET=$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

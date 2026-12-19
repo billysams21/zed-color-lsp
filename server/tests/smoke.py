@@ -56,6 +56,9 @@ def read():
 
 init = send("initialize", {"processId": None, "rootUri": None, "capabilities": {}})
 assert init["capabilities"]["colorProvider"], init
+# The color dialog exists on Windows only; elsewhere the server leaves it out.
+HAS_PICKER = "executeCommandProvider" in init["capabilities"]
+print("picker:", "yes" if HAS_PICKER else "no (not Windows)")
 send("initialized", {}, notify=True)
 send("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "python", "version": 1, "text": text}}, notify=True)
 
@@ -94,7 +97,7 @@ for c in colors[:1] + colors[-1:]:
         print(f"  {a['title']:<45} replaces {snippet(edit['range'])!r}")
 
 # Pick color: run the action's command, then expect the server's applyEdit.
-for c in colors:
+for c in colors if HAS_PICKER else []:
     acts = send("textDocument/codeAction", {
         "textDocument": {"uri": uri},
         "range": {"start": c["range"]["start"], "end": c["range"]["start"]},
@@ -119,15 +122,18 @@ for c in (colors[0], colors[8]):
     items = complete(c)["items"]
     assert len(items) > 30 and all(i["kind"] == 16 for i in items), items[:2]
     # First row opens the dialog: no-op edit + the pickColor command.
-    first, items = items[0], items[1:]
-    assert first["label"].startswith("Pick exact color"), first
-    assert first["textEdit"]["newText"] == snippet(first["textEdit"]["range"]), first
-    assert first["command"]["command"] == "zed-color-lsp.pickColor", first
-    assert send("workspace/executeCommand", first["command"]) is None
-    req = read()
-    assert req["method"] == "workspace/applyEdit", req
-    write({"jsonrpc": "2.0", "id": req["id"], "result": {"applied": True}})
-    print(f"  Pick exact color row -> {req['params']['edit']['changes'][uri][0]['newText']}")
+    if not HAS_PICKER:
+        assert not any(i["label"].startswith("Pick") for i in items)
+    else:
+      first, items = items[0], items[1:]
+      assert first["label"].startswith("Pick exact color"), first
+      assert first["textEdit"]["newText"] == snippet(first["textEdit"]["range"]), first
+      assert first["command"]["command"] == "zed-color-lsp.pickColor", first
+      assert send("workspace/executeCommand", first["command"]) is None
+      req = read()
+      assert req["method"] == "workspace/applyEdit", req
+      write({"jsonrpc": "2.0", "id": req["id"], "result": {"applied": True}})
+      print(f"  Pick exact color row -> {req['params']['edit']['changes'][uri][0]['newText']}")
     assert all(snippet(i["textEdit"]["range"]) == snippet(c["range"]) for i in items)
     print(f"\npalette for {snippet(c['range'])}: {len(items)} items, e.g.")
     for i in items[:2] + items[10:11] + items[-3:-2]:
