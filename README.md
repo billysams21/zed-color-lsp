@@ -101,7 +101,7 @@ implemented, so if Zed later adds a picker, it works without changes.
 Needs Rust via rustup (the `wasm32-wasip2` target is added automatically).
 
 ```powershell
-& C:\Users\Billy\Projects\zed-color-lsp\scripts\install-dev.ps1
+.\scripts\install-dev.ps1     # from the repo root
 ```
 
 This (1) runs `cargo install --path server`, putting `zed-color-lsp.exe` in
@@ -146,7 +146,7 @@ To turn it off for Python, add `"!color-lsp"` to that list.
 ## Tests
 
 ```powershell
-cd C:\Users\Billy\Projects\zed-color-lsp\server; cargo test                    # detection + conversion unit tests
+cd server; cargo test                                                          # detection + conversion unit tests
 python tests\smoke.py                                                          # drives the installed binary over stdio (palette and Pick color included)
 ```
 

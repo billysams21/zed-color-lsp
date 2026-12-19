@@ -5,7 +5,7 @@
 # automatically because it watches that folder.
 #
 # Run from a normal terminal (not a sandboxed app), from anywhere:
-#   & C:\Users\Billy\Projects\zed-color-lsp\scripts\install-dev.ps1
+#   & <repo>\scripts\install-dev.ps1
 #   ...add -SkipServer to only rebuild the extension.
 param([switch]$SkipServer)
 $ErrorActionPreference = 'Stop'
