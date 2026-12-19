@@ -1,0 +1,27 @@
+[package]
+name = "zed-color-lsp"
+version = "0.1.0"
+edition = "2021"
+description = "Tiny language server: color swatches (documentColor) and color format conversion (colorPresentation + code actions) for Python"
+license = "MIT"
+
+[[bin]]
+name = "zed-color-lsp"
+path = "src/main.rs"
+
+[dependencies]
+crossbeam-channel = "0.5"
+lsp-server = "0.7"
+lsp-types = "0.95"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+
+# Standalone crate, not part of the extension crate in the parent folder.
+[workspace]
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }

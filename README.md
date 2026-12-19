@@ -1,0 +1,135 @@
+# zed-color-lsp
+
+Color swatches and color-format conversion for **Python in Zed**. It replaces two
+retired VS Code extensions: `adinomic.pythoncolorpicker` (swatches) and
+`dakshmiglani.hex-to-rgba` (hex ↔ rgba).
+
+Zed extensions can't draw UI, so this is two parts:
+
+| Part | Folder | What it is |
+|---|---|---|
+| Language server | `server/` | Native Rust binary `zed-color-lsp` (stdio LSP). Implements `textDocument/documentColor`, `textDocument/colorPresentation` and `textDocument/codeAction`. |
+| Zed extension | repo root (`extension.toml`, `src/lib.rs`) | Rust → WASM. Registers the server for Python as an **extra** server, alongside basedpyright/ruff. |
+
+## What it finds (Python)
+
+| Where | Forms |
+|---|---|
+| strings | `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, `rgb(…)`, `rgba(…)` (also `100%` channels and CSS4 `rgb(255 0 0 / 50%)`), including inside longer strings like `"color: #fff;"` |
+| comments | the same, except a comment's own leading `#` and short all-digit refs like `#1234` |
+| code | tuples `(255, 0, 0)`, `(255, 0, 0, 128)`, `(255, 0, 0, 0.5)`, int literals `0xRRGGBB`, `rgb(…)` calls |
+
+A tuple's 4th value is alpha: **int = 0–255, float = 0–1**. Calls like `f(1, 2, 3)`
+and 2-tuples are skipped. Any 3-tuple of ints 0–255 counts as a color, as in the
+original extension, so `shape = (3, 224, 224)` also gets a swatch.
+
+## Picking and converting colors: Ctrl+. (or the ⚡ button)
+
+Zed draws the swatches but **does not open anything when you click one**
+(feature request: zed-industries/zed#52208). Zed 1.33 has the
+`colorPresentation` plumbing in its project layer, but nothing in the editor UI
+calls it. So everything goes through **code actions**: click or put the cursor
+on a color, then press **Ctrl+.** (VS Code keymap; `editor: toggle code
+actions`) or click the ⚡ that appears at the start of the line.
+
+### Pick color… (Windows)
+
+The first action opens the **Windows color dialog** (spectrum, basic colors,
+RGB/HSL fields), preselected to the current color and placed next to the mouse.
+Press OK and the color is rewritten **in its own format**:
+
+| Before | After picking 0, 255, 128 |
+|---|---|
+| `"#1e90ff"` / `"#FF6347"` | `"#00ff80"` / `"#00FF80"` |
+| `"#00000080"` | `"#00ff8080"` (alpha kept) |
+| `"rgba(255, 215, 0, 0.5)"` | `"rgba(0, 255, 128, 0.5)"` |
+| `"rgb(255 0 0 / 50%)"` | `"rgb(0 255 128 / 50%)"` |
+| `(255, 0, 0, 128)` / `(0, 0, 255, 0.5)` | `(0, 255, 128, 128)` / `(0, 255, 128, 0.5)` |
+| `0x5865F2` | `0x00FF80` |
+
+Limits: the dialog has no alpha slider, so alpha is kept as it was. It is a
+separate window, not a popup on the swatch. Cancel changes nothing, and one
+dialog opens at a time. Its 16 "custom colors" slots are remembered while the
+server runs. The server answers Zed straight away and opens the dialog on its own
+thread, so the editor never blocks. It sends the edit with `workspace/applyEdit`.
+If you typed while the dialog was open, it finds the color again by its text.
+
+### Convert color to …
+
+```
+"#1e90ff"   ->  Convert color to rgb(30, 144, 255)
+                Convert color to rgba(30, 144, 255, 1)
+                Convert color to (30, 144, 255)      # replaces the quotes too
+                Convert color to 0x1E90FF
+(255, 0, 0) ->  "#ff0000", "rgb(255, 0, 0)", "rgba(255, 0, 0, 1)", 0xFF0000
+```
+
+Rules: if a string holds only the color, converting to a tuple or `0x` replaces
+the whole literal. A color in code becomes a quoted string when converted to
+hex/rgb/rgba. A color inside a longer string or a comment is only offered
+hex/rgb/rgba. Upper-case hex stays upper case. `colorPresentation` is still
+implemented, so if Zed later adds a picker, it works without changes.
+
+## Build and install
+
+Needs Rust via rustup (the `wasm32-wasip2` target is added automatically).
+
+```powershell
+& C:\Users\Billy\Projects\zed-color-lsp\scripts\install-dev.ps1
+```
+
+This (1) runs `cargo install --path server`, putting `zed-color-lsp.exe` in
+`~\.cargo\bin` (on PATH), (2) builds the extension to `extension.wasm`, and
+(3) links it into `%LOCALAPPDATA%\Zed\extensions\installed\color-lsp`, which is
+what `zed: install dev extension` does. A running Zed reloads it by itself. Use
+`-SkipServer` to rebuild only the extension.
+
+Alternative for step 2+3: install the server as above, then in Zed run
+**`zed: install dev extension`** and pick this folder. After editing
+`src/lib.rs`, use **Rebuild** on the extension in `zed: extensions` (Dev
+section). After editing `server/`, rerun `cargo install --path server` and run
+`editor: restart language server` in Zed (stop the running server first if
+cargo says the exe is in use; Zed holds it open).
+
+Uninstall: `zed: extensions` → Color LSP → Uninstall (or delete the
+`installed\color-lsp` link), then `cargo uninstall zed-color-lsp`.
+
+## Zed settings (optional)
+
+Nothing is required: Zed's default for Python is
+`["basedpyright", "ruff", "!ty", "!pyrefly", "!pyright", "!pylsp", "..."]`, and the trailing `"..."`
+already enables extension servers like this one. To pin it explicitly without
+losing the defaults, add to `%APPDATA%\Zed\settings.json`:
+
+```jsonc
+"languages": {
+  "Python": {
+    "language_servers": ["basedpyright", "ruff", "color-lsp", "!ty", "!pyrefly", "!pyright", "!pylsp", "..."]
+  }
+},
+// optional: how swatches look: "inlay" (default), "background", "border", "none"
+"lsp_document_colors": "inlay",
+// optional: use a binary that isn't on PATH
+"lsp": {
+  "color-lsp": { "binary": { "path": "C:\\path\\to\\zed-color-lsp.exe" } }
+}
+```
+
+To turn it off for Python, add `"!color-lsp"` to that list.
+
+## Tests
+
+```powershell
+cd C:\Users\Billy\Projects\zed-color-lsp\server; cargo test                    # detection + conversion unit tests
+python tests\smoke.py                                                          # drives the installed binary over stdio (Pick color included)
+```
+
+`examples/colors.py` is a sample with every supported form; open it in Zed to
+check the swatches.
+
+## Other languages
+
+The server already scans any document as plain text (hex and `rgb()`/`rgba()`).
+To use it for JS/TS, JSON or Markdown, add those languages to `languages = [...]`
+in `extension.toml` and rebuild. Not done by default, because CSS already has its
+own swatches in Zed.

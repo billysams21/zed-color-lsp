@@ -1,0 +1,14 @@
+id = "color-lsp"
+name = "Color LSP"
+version = "0.1.0"
+schema_version = 1
+authors = ["Billy"]
+description = "Color swatches and hex/rgb/rgba/tuple conversion for Python, via a tiny language server (zed-color-lsp)."
+repository = "file:///C:/Users/Billy/Projects/zed-color-lsp"
+
+[language_servers.color-lsp]
+name = "Color LSP"
+languages = ["Python"]
+
+[language_servers.color-lsp.language_ids]
+"Python" = "python"
