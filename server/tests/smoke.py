@@ -13,7 +13,11 @@ sample = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else root / "examples" /
 text = sample.read_text(encoding="utf-8")
 uri = sample.as_uri()
 
-proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+import os
+
+# The picker answers this color instead of opening the Windows dialog.
+env = dict(os.environ, ZED_COLOR_LSP_FAKE_PICK="0,255,128")
+proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
 _id = 0
 
 
@@ -83,8 +87,28 @@ for c in colors[:1] + colors[-1:]:
     })
     print(f"\ncodeActions at {snippet(c['range'])}:")
     for a in acts:
+        if "edit" not in a:
+            print(f"  {a['title']:<45} runs {a['command']['command']}")
+            continue
         edit = a["edit"]["changes"][uri][0]
         print(f"  {a['title']:<45} replaces {snippet(edit['range'])!r}")
+
+# Pick color: run the action's command, then expect the server's applyEdit.
+for c in colors:
+    acts = send("textDocument/codeAction", {
+        "textDocument": {"uri": uri},
+        "range": {"start": c["range"]["start"], "end": c["range"]["start"]},
+        "context": {"diagnostics": []},
+    })
+    pick = next(a for a in acts if a.get("command"))
+    assert acts[0] is pick and pick["title"].startswith("Pick color"), acts
+    assert send("workspace/executeCommand", pick["command"]) is None
+    req = read()
+    assert req["method"] == "workspace/applyEdit", req
+    edit = req["params"]["edit"]["changes"][uri][0]
+    write({"jsonrpc": "2.0", "id": req["id"], "result": {"applied": True}})
+    print(f"  pick at {snippet(c['range']):<28} -> {edit['newText']}")
+    assert snippet(edit["range"]) == snippet(c["range"])
 
 # Palette: Ctrl+Space on a color lists replacements in the same format.
 def complete(c):
