@@ -35,7 +35,7 @@ calls it. So it works through the editor's own menus instead:
 
 ### Palette: Ctrl+Space (no extra window)
 
-Put the cursor on (or right after) a color and press **Ctrl+Space**. Zed's own
+Click a swatch (or put the cursor anywhere on the color) and press **Ctrl+Space**. Zed's own
 completion menu opens with a swatch on every row:
 
 - lighter/darker: the same hue and saturation at lightness 95% … 10%
@@ -123,6 +123,16 @@ python tests\smoke.py                                                          #
 
 `examples/colors.py` is a sample with every supported form; open it in Zed to
 check the swatches.
+
+## Debug log
+
+Create an empty `zed-color-lsp.log` next to the exe to make the server log
+every request with its cursor position and result size. Delete the file to
+stop logging (both take effect when the server restarts):
+
+```powershell
+New-Item $HOME\.cargo\bin\zed-color-lsp.log
+```
 
 ## Other languages
 
