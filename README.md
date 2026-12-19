@@ -39,6 +39,8 @@ calls it. So it works through the editor's own menus instead:
 Click a swatch (or put the cursor anywhere on the color) and press **Ctrl+Space**. Zed's own
 completion menu opens with a swatch on every row:
 
+- **Pick exact color…** (first row, Windows): opens the color dialog below,
+  for a color the list doesn't have
 - lighter/darker: the same hue and saturation at lightness 95% … 10%
 - hue +30° … +330°
 - saturation 100/75/50/25% and grayscale
@@ -52,9 +54,13 @@ Ctrl+Space requests the same way. In code (tuples, `0x`), basedpyright's
 suggestions can appear in the same menu. Inside strings the palette is usually
 alone.
 
+The menu is a plain list: it can't show a spectrum or take typed values, and
+Zed doesn't reopen it after a choice. To fine-tune, press Enter and then
+Ctrl+Space again (the list is rebuilt around the new color), or use the dialog.
+
 ### Pick color… (Windows)
 
-The first code action opens the **Windows color dialog** (spectrum, basic colors,
+The first Ctrl+Space row (or the first Ctrl+. code action) opens the **Windows color dialog** (spectrum, basic colors,
 RGB/HSL fields), preselected to the current color and placed next to the mouse.
 Press OK and the color is rewritten **in its own format**:
 
@@ -141,7 +147,7 @@ To turn it off for Python, add `"!color-lsp"` to that list.
 
 ```powershell
 cd C:\Users\Billy\Projects\zed-color-lsp\server; cargo test                    # detection + conversion unit tests
-python tests\smoke.py                                                          # drives the installed binary over stdio (Pick color included)
+python tests\smoke.py                                                          # drives the installed binary over stdio (palette and Pick color included)
 ```
 
 `examples/colors.py` is a sample with every supported form; open it in Zed to

@@ -118,6 +118,16 @@ def complete(c):
 for c in (colors[0], colors[8]):
     items = complete(c)["items"]
     assert len(items) > 30 and all(i["kind"] == 16 for i in items), items[:2]
+    # First row opens the dialog: no-op edit + the pickColor command.
+    first, items = items[0], items[1:]
+    assert first["label"].startswith("Pick exact color"), first
+    assert first["textEdit"]["newText"] == snippet(first["textEdit"]["range"]), first
+    assert first["command"]["command"] == "zed-color-lsp.pickColor", first
+    assert send("workspace/executeCommand", first["command"]) is None
+    req = read()
+    assert req["method"] == "workspace/applyEdit", req
+    write({"jsonrpc": "2.0", "id": req["id"], "result": {"applied": True}})
+    print(f"  Pick exact color row -> {req['params']['edit']['changes'][uri][0]['newText']}")
     assert all(snippet(i["textEdit"]["range"]) == snippet(c["range"]) for i in items)
     print(f"\npalette for {snippet(c['range'])}: {len(items)} items, e.g.")
     for i in items[:2] + items[10:11] + items[-3:-2]:

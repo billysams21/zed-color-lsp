@@ -204,7 +204,7 @@ fn handle_request(docs: &HashMap<Url, Doc>, req: Request) -> Response {
         }
         "textDocument/completion" => serde_json::from_value::<CompletionParams>(req.params).map(|p| {
             let uri = &p.text_document_position.text_document.uri;
-            serde_json::to_value(palette_completions(docs.get(uri), p.text_document_position.position)).unwrap()
+            serde_json::to_value(palette_completions(docs.get(uri), uri, p.text_document_position.position)).unwrap()
         }),
         "textDocument/codeAction" => serde_json::from_value::<CodeActionParams>(req.params)
             .map(|p| serde_json::to_value(code_actions(docs.get(&p.text_document.uri), &p)).unwrap()),
@@ -272,15 +272,11 @@ fn code_actions(doc: Option<&Doc>, p: &CodeActionParams) -> Vec<CodeActionOrComm
             continue;
         }
         if picker::AVAILABLE {
-            let args = serde_json::json!({
-                "uri": p.text_document.uri,
-                "range": index.range(found.start, found.end),
-                "text": &doc.text[found.start..found.end],
-            });
+            let range = index.range(found.start, found.end);
             actions.push(CodeActionOrCommand::CodeAction(CodeAction {
                 title: "Pick color\u{2026}".to_string(),
                 kind: Some(CodeActionKind::REFACTOR_REWRITE),
-                command: Some(Command::new("Pick color".into(), PICK_COLOR.into(), Some(vec![args]))),
+                command: Some(pick_command(&p.text_document.uri, range, &doc.text[found.start..found.end])),
                 ..Default::default()
             }));
         }
@@ -298,6 +294,12 @@ fn code_actions(doc: Option<&Doc>, p: &CodeActionParams) -> Vec<CodeActionOrComm
         }
     }
     actions
+}
+
+/// The PICK_COLOR command for the color at `range` whose text is `text`.
+fn pick_command(uri: &Url, range: Range, text: &str) -> Command {
+    let args = serde_json::json!({ "uri": uri, "range": range, "text": text });
+    Command::new("Pick color".into(), PICK_COLOR.into(), Some(vec![args]))
 }
 
 static PICKER_OPEN: AtomicBool = AtomicBool::new(false);
@@ -365,7 +367,7 @@ fn execute_command(docs: &Docs, sender: &crossbeam_channel::Sender<Message>, req
 /// own format. Zed matches the typed word against the item's display text
 /// (label + detail), so the detail ends with the original color and
 /// `filterText` points at it: the items survive with the cursor mid-color.
-fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
+fn palette_completions(doc: Option<&Doc>, uri: &Url, pos: Position) -> CompletionList {
     let empty = CompletionList { is_incomplete: true, items: Vec::new() };
     let Some(doc) = doc else { return empty };
     if doc.changed_at.elapsed() < TYPING_WINDOW {
@@ -382,7 +384,25 @@ fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
     let (before, after) = (&doc.text[lo..found.start], &doc.text[found.end..hi]);
     let range = index.range(lo, hi);
     let c = found.color;
-    let items = color::palette((c.r, c.g, c.b))
+    let mut items: Vec<CompletionItem> = Vec::new();
+    if picker::AVAILABLE {
+        // First row: open the color dialog for an exact color. Its edit
+        // leaves the text as it is; Zed then runs the attached command.
+        items.push(CompletionItem {
+            label: "Pick exact color\u{2026}".to_string(),
+            kind: Some(CompletionItemKind::COLOR),
+            detail: Some(format!("color dialog \u{00b7} {orig}")),
+            sort_text: Some("0000".to_string()),
+            filter_text: Some(orig.to_string()),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
+                range,
+                doc.text[lo..hi].to_string(),
+            ))),
+            command: Some(pick_command(uri, index.range(found.start, found.end), orig)),
+            ..Default::default()
+        });
+    }
+    items.extend(color::palette((c.r, c.g, c.b))
         .into_iter()
         .enumerate()
         .map(|(i, (desc, rgb))| {
@@ -396,7 +416,7 @@ fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
                 documentation: (!zed_parses_label(&new_text)).then(|| {
                     Documentation::String(format!("#{:02x}{:02x}{:02x}", rgb.0, rgb.1, rgb.2))
                 }),
-                sort_text: Some(format!("{i:04}")),
+                sort_text: Some(format!("{:04}", i + 1)),
                 filter_text: Some(orig.to_string()),
                 text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
                     range,
@@ -404,8 +424,7 @@ fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
                 ))),
                 ..Default::default()
             }
-        })
-        .collect();
+        }));
     CompletionList { is_incomplete: false, items }
 }
 
