@@ -1,8 +1,10 @@
 # zed-color-lsp
 
-Color swatches and color-format conversion for **Python in Zed**. It replaces two
+Color swatches, a Ctrl+Space palette, a color picker and format conversion for **Python in Zed**. It replaces two
 retired VS Code extensions: `adinomic.pythoncolorpicker` (swatches) and
 `dakshmiglani.hex-to-rgba` (hex ↔ rgba).
+
+![Color swatches in a Python file in Zed](docs/swatches.png)
 
 Zed extensions can't draw UI, so this is two parts:
 
@@ -39,6 +41,8 @@ calls it. So it works through the editor's own menus instead:
 Click a swatch (or put the cursor anywhere on the color) and press **Ctrl+Space**. Zed's own
 completion menu opens with a swatch on every row:
 
+![Ctrl+Space palette in Zed](docs/palette.png)
+
 - **Pick exact color…** (first row, Windows): opens the color dialog below,
   for a color the list doesn't have
 - lighter/darker: the same hue and saturation at lightness 95% … 10%
@@ -59,6 +63,8 @@ Zed doesn't reopen it after a choice. To fine-tune, press Enter and then
 Ctrl+Space again (the list is rebuilt around the new color), or use the dialog.
 
 ### Pick color… (Windows)
+
+![Pick color dialog](docs/picker.png)
 
 The first Ctrl+Space row (or the first Ctrl+. code action) opens the **Windows color dialog** (spectrum, basic colors,
 RGB/HSL fields), preselected to the current color and placed next to the mouse.
