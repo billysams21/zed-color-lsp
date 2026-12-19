@@ -10,13 +10,15 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
     ApplyWorkspaceEditParams, CodeAction, CodeActionKind, Command, ExecuteCommandOptions,
     ExecuteCommandParams, CodeActionOptions, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, Color, ColorInformation, ColorPresentation,
-    ColorPresentationParams, ColorProviderCapability, DidChangeTextDocumentParams,
+    ColorPresentationParams, ColorProviderCapability, CompletionItem, CompletionItemKind,
+    CompletionList, CompletionOptions, CompletionParams, CompletionTextEdit, Documentation, DidChangeTextDocumentParams,
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentColorParams, Position,
     PositionEncodingKind, Range, ServerCapabilities, TextDocumentSyncCapability,
     TextDocumentSyncKind, TextEdit, Url, WorkspaceEdit,
@@ -32,7 +34,13 @@ type Docs = Arc<Mutex<HashMap<Url, Doc>>>;
 struct Doc {
     text: String,
     language_id: String,
+    /// When the text last changed: a completion request right after an edit
+    /// is as-you-type, not Ctrl+Space (Zed sends both the same way).
+    changed_at: Instant,
 }
+
+/// Completion requests this soon after an edit are treated as typing.
+const TYPING_WINDOW: Duration = Duration::from_millis(400);
 
 /// Byte offset <-> LSP position (UTF-16 columns).
 struct LineIndex<'a> {
@@ -102,6 +110,10 @@ fn main() -> Result<(), Box<dyn Error + Sync + Send>> {
             resolve_provider: Some(false),
             work_done_progress_options: Default::default(),
         })),
+        completion_provider: Some(CompletionOptions {
+            resolve_provider: Some(false),
+            ..Default::default()
+        }),
         execute_command_provider: picker::AVAILABLE.then(|| ExecuteCommandOptions {
             commands: vec![PICK_COLOR.to_string()],
             work_done_progress_options: Default::default(),
@@ -149,6 +161,7 @@ fn handle_notification(docs: &mut HashMap<Url, Doc>, n: Notification) {
                     Doc {
                         text: p.text_document.text,
                         language_id: p.text_document.language_id,
+                        changed_at: Instant::now() - TYPING_WINDOW,
                     },
                 );
             }
@@ -160,6 +173,7 @@ fn handle_notification(docs: &mut HashMap<Url, Doc>, n: Notification) {
                     (docs.get_mut(&p.text_document.uri), p.content_changes.into_iter().last())
                 {
                     doc.text = change.text;
+                    doc.changed_at = Instant::now();
                 }
             }
         }
@@ -182,6 +196,10 @@ fn handle_request(docs: &HashMap<Url, Doc>, req: Request) -> Response {
                 serde_json::to_value(color_presentations(docs.get(&p.text_document.uri), &p)).unwrap()
             })
         }
+        "textDocument/completion" => serde_json::from_value::<CompletionParams>(req.params).map(|p| {
+            let uri = &p.text_document_position.text_document.uri;
+            serde_json::to_value(palette_completions(docs.get(uri), p.text_document_position.position)).unwrap()
+        }),
         "textDocument/codeAction" => serde_json::from_value::<CodeActionParams>(req.params)
             .map(|p| serde_json::to_value(code_actions(docs.get(&p.text_document.uri), &p)).unwrap()),
         _ => {
@@ -336,3 +354,54 @@ fn execute_command(docs: &Docs, sender: &crossbeam_channel::Sender<Message>, req
     Response::new_ok(id, serde_json::Value::Null)
 }
 
+/// Ctrl+Space on a color: Zed's completion menu becomes a palette (Zed draws
+/// a swatch for items of kind Color). Every item replaces the color in its
+/// own format. Zed matches the typed word against the item's display text
+/// (label + detail), so the detail ends with the original color and
+/// `filterText` points at it: the items survive with the cursor mid-color.
+fn palette_completions(doc: Option<&Doc>, pos: Position) -> CompletionList {
+    let empty = CompletionList { is_incomplete: true, items: Vec::new() };
+    let Some(doc) = doc else { return empty };
+    if doc.changed_at.elapsed() < TYPING_WINDOW {
+        return empty;
+    }
+    let index = LineIndex::new(&doc.text);
+    let off = index.offset(pos);
+    let Some(found) = color::find_colors(&doc.text, &doc.language_id)
+        .into_iter()
+        .find(|f| f.start <= off && off <= f.end)
+    else {
+        return empty;
+    };
+    let orig = &doc.text[found.start..found.end];
+    let range = index.range(found.start, found.end);
+    let c = found.color;
+    let items = color::palette((c.r, c.g, c.b))
+        .into_iter()
+        .enumerate()
+        .map(|(i, (desc, rgb))| {
+            let new_text = color::repaint(&doc.text, &found, rgb);
+            CompletionItem {
+                label: new_text.clone(),
+                kind: Some(CompletionItemKind::COLOR),
+                detail: Some(format!("{desc} \u{00b7} {orig}")),
+                // Zed reads the swatch from the label when it is a plain
+                // #rgb/#rrggbb or comma rgb()/rgba(); otherwise from here.
+                documentation: (!zed_parses_label(&new_text)).then(|| {
+                    Documentation::String(format!("#{:02x}{:02x}{:02x}", rgb.0, rgb.1, rgb.2))
+                }),
+                sort_text: Some(format!("{i:04}")),
+                filter_text: Some(orig.to_string()),
+                text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(range, new_text))),
+                ..Default::default()
+            }
+        })
+        .collect();
+    CompletionList { is_incomplete: false, items }
+}
+
+/// Whether Zed's completion color extractor understands `label` by itself.
+fn zed_parses_label(label: &str) -> bool {
+    (label.starts_with('#') && matches!(label.len(), 4 | 7))
+        || (label.starts_with("rgb") && !label.contains('/') && !label.ends_with(", 0)"))
+}

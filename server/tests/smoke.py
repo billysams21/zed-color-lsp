@@ -110,6 +110,26 @@ for c in colors:
     print(f"  pick at {snippet(c['range']):<28} -> {edit['newText']}")
     assert snippet(edit["range"]) == snippet(c["range"])
 
+# Palette: Ctrl+Space on a color lists replacements in the same format.
+def complete(c):
+    return send("textDocument/completion", {
+        "textDocument": {"uri": uri}, "position": c["range"]["end"]})
+
+for c in (colors[0], colors[8]):
+    items = complete(c)["items"]
+    assert len(items) > 30 and all(i["kind"] == 16 for i in items), items[:2]
+    assert all(snippet(i["textEdit"]["range"]) == snippet(c["range"]) for i in items)
+    print(f"\npalette for {snippet(c['range'])}: {len(items)} items, e.g.")
+    for i in items[:2] + items[10:11] + items[-3:-2]:
+        print(f"  {i['label']:<22} {i['detail']}  doc={i.get('documentation')}")
+
+# Right after an edit it's as-you-type completion: no palette.
+text2 = text + "\n"
+send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2},
+                                "contentChanges": [{"text": text2}]}, notify=True)
+assert complete(colors[0])["items"] == []
+print("\nno palette right after typing")
+
 send("shutdown", None)
 send("exit", None, notify=True)
 proc.wait(timeout=5)

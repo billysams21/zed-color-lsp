@@ -558,6 +558,88 @@ pub fn repaint(text: &str, found: &Found, (r, g, b): (u8, u8, u8)) -> String {
         .unwrap()
 }
 
+// ------------------------------------------------------------------ palette
+
+/// RGB (0-255) -> HSL (h in degrees 0..360, s and l in 0..=1).
+pub fn rgb_to_hsl((r, g, b): (u8, u8, u8)) -> (f64, f64, f64) {
+    let (r, g, b) = (r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d == 0.0 {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if max == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    (h, s.clamp(0.0, 1.0), l)
+}
+
+pub fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (hp.rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let ch = |v: f64| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    (ch(r), ch(g), ch(b))
+}
+
+/// A fixed set of everyday colors (Tailwind's 500 shades plus black/white).
+const BASICS: [(&str, u32); 19] = [
+    ("red", 0xef4444), ("orange", 0xf97316), ("amber", 0xf59e0b), ("yellow", 0xeab308),
+    ("lime", 0x84cc16), ("green", 0x22c55e), ("emerald", 0x10b981), ("teal", 0x14b8a6),
+    ("cyan", 0x06b6d4), ("sky", 0x0ea5e9), ("blue", 0x3b82f6), ("indigo", 0x6366f1),
+    ("violet", 0x8b5cf6), ("purple", 0xa855f7), ("pink", 0xec4899), ("rose", 0xf43f5e),
+    ("slate", 0x64748b), ("white", 0xffffff), ("black", 0x000000),
+];
+
+/// Colors to offer in place of `c`, with a short description each, in
+/// display order: lighter/darker, hue rotations, saturation, basics.
+/// Entries equal to `c` (and duplicates) are left out.
+pub fn palette(c: (u8, u8, u8)) -> Vec<(String, (u8, u8, u8))> {
+    let (h, s, l) = rgb_to_hsl(c);
+    let mut out: Vec<(String, (u8, u8, u8))> = Vec::new();
+    for pct in [95, 90, 80, 70, 60, 50, 40, 30, 20, 10] {
+        let rel = if (pct as f64) / 100.0 > l + 0.005 { "lighter" } else { "darker" };
+        out.push((format!("{rel} \u{00b7} lightness {pct}%"), hsl_to_rgb(h, s, pct as f64 / 100.0)));
+    }
+    if s > 0.0 {
+        for step in 1..12 {
+            let deg = step * 30;
+            out.push((format!("hue +{deg}\u{00b0}"), hsl_to_rgb(h + deg as f64, s, l)));
+        }
+    }
+    for pct in [100, 75, 50, 25, 0] {
+        let what = if pct == 0 { "grayscale".to_string() } else { format!("saturation {pct}%") };
+        out.push((what, hsl_to_rgb(h, pct as f64 / 100.0, l)));
+    }
+    for (name, v) in BASICS {
+        out.push((name.to_string(), ((v >> 16) as u8, (v >> 8) as u8, v as u8)));
+    }
+    let mut seen = vec![c];
+    out.retain(|(_, rgb)| {
+        if seen.contains(rgb) {
+            return false;
+        }
+        seen.push(*rgb);
+        true
+    });
+    out
+}
+
 // -------------------------------------------------------------------- tests
 
 #[cfg(test)]
@@ -661,6 +743,25 @@ call(1, 2, 3)
             let f = find_colors(src, "python")[0];
             assert_eq!(repaint(src, &f, (0, 255, 128)), want, "{src}");
         }
+    }
+
+    #[test]
+    fn hsl_round_trip() {
+        for rgb in [(30, 144, 255), (255, 0, 0), (0, 0, 0), (255, 255, 255), (128, 128, 128), (12, 200, 99)] {
+            let (h, s, l) = rgb_to_hsl(rgb);
+            assert_eq!(hsl_to_rgb(h, s, l), rgb);
+        }
+        assert_eq!(hsl_to_rgb(210.0, 1.0, 0.5), (0, 128, 255));
+    }
+
+    #[test]
+    fn palette_shape() {
+        let p = palette((30, 144, 255));
+        assert!(p.iter().all(|(_, rgb)| *rgb != (30, 144, 255)));
+        assert!(p.len() > 30);
+        assert!(p[0].0.starts_with("lighter"));
+        // grays have no hue: no hue rotations
+        assert!(!palette((128, 128, 128)).iter().any(|(d, _)| d.starts_with("hue")));
     }
 
     #[test]
